@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import { after, afterEach, test } from 'node:test';
 import { loadConfig, type Model } from '../src/config.ts';
 import { cost } from '../src/pricing.ts';
@@ -39,7 +40,20 @@ function ask(url: string, key: string, body: object): Promise<number | undefined
   });
 }
 
-const expireHolds = () => pool.query('UPDATE holds SET expires_at = now() WHERE charged_micros IS NULL');
+function accepts(url: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect(Number(new URL(url).port), '127.0.0.1');
+    socket
+      .on('error', () => resolve(false))
+      .on('connect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+  });
+}
+
+const expireHolds = () =>
+  pool.query("UPDATE holds SET expires_at = now() - interval '1 minute' WHERE charged_micros IS NULL");
 
 test('killed in the middle of 20 streams: every hold survives, and is charged after a restart', async () => {
   provider.script = { prompt: 100, output: 100, gate: new Promise(() => {}), gateAt: 10 };
@@ -118,12 +132,7 @@ test('told to stop: a stream in flight ends normally and is settled', async () =
   const gateway = await spawnGateway(databaseUrl, provider);
   const response = await send(`${gateway.url}/v1/messages`, tenant, { ...request, stream: true });
   const stopped = gateway.kill('SIGTERM');
-  await until(() =>
-    fetch(`${gateway.url}/healthz`).then(
-      () => false,
-      () => true,
-    ),
-  );
+  await until(async () => !(await accepts(gateway.url)));
   gate.resolve();
   assert.match(await response.text(), /message_stop/);
   assert.equal((await stopped).code, 0);

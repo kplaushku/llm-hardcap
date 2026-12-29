@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, mock, test } from 'node:test';
+import pg from 'pg';
 import type { Model } from '../src/config.ts';
 import type { JsonObject } from '../src/demand.ts';
 import { Ledger } from '../src/ledger.ts';
@@ -254,7 +255,7 @@ test("a provider that rejects the gateway's key is not quoted to the client", as
   const response = await send(url + GPT, await newTenant(pool, '1'), gpt());
   assert.equal(response.status, 502);
   const { error } = (await response.json()) as { error: { message: string } };
-  assert.equal(error.message, `provider "openai" refused the gateway's own credentials`);
+  assert.equal(error.message, `provider "openai" rejects the gateway's own key: tell whoever runs the gateway`);
 });
 
 test('a provider that keeps failing is left alone, then probed once', async () => {
@@ -276,6 +277,14 @@ test('a provider that keeps failing is left alone, then probed once', async () =
   assert.equal(openai.received.length, 7);
 
   mock.timers.tick(30_000);
+  openai.script = { gate: new Promise(() => {}) };
+  const client = new AbortController();
+  const left = send(url + GPT, tenant, gpt(), { signal: client.signal });
+  await until(() => openai.received.length === 8);
+  client.abort();
+  await assert.rejects(left);
+  await settled(tenant);
+
   const gate = Promise.withResolvers<void>();
   openai.script = { gate: gate.promise };
   const statuses: number[] = [];
@@ -331,6 +340,14 @@ test('while the ledger cannot take holds, nothing is sent to a provider', async 
   assert.equal(anthropic.received.length, 0);
 });
 
+test('without a database the gateway says that it is not healthy, and lets nobody in', async () => {
+  const database = new pg.Pool({ connectionString: 'postgres://127.0.0.1:1/nothing' });
+  const address = await listen(new Ledger(database), database);
+  assert.equal((await fetch(`${address}/healthz`)).status, 503);
+  assert.equal((await send(address + CLAUDE, await newTenant(pool, '1'), claude())).status, 503);
+  assert.equal(anthropic.received.length, 0);
+});
+
 test('a hold that cannot be settled does not cost the client its answer, and is charged in full later', async () => {
   class NoSettling extends Ledger {
     override settle = () => Promise.reject(new Error('the database is down'));
@@ -340,7 +357,7 @@ test('a hold that cannot be settled does not cost the client its answer, and is 
   assert.match(await response.text(), /message_stop/);
   const { held, open } = await audit(pool, tenant.id);
   assert.equal(open, 1);
-  await pool.query('UPDATE holds SET expires_at = now() WHERE tenant_id = $1', [tenant.id]);
+  await pool.query("UPDATE holds SET expires_at = now() - interval '1 minute' WHERE tenant_id = $1", [tenant.id]);
   await new Ledger(pool).expire();
   assert.deepEqual(await audit(pool, tenant.id), { spent: held, held: 0n, open: 0 });
 });
@@ -375,9 +392,14 @@ const malformed: [string, string | Buffer, number, RegExp][] = [
     /must be a JSON object in UTF-8/,
   ],
   ['an array', '[]', 400, /must be a JSON object in UTF-8/],
-  ['a body without a model', '{}', 404, /model "undefined" is not configured/],
-  ['a model of the other API', JSON.stringify(gpt()), 404, /model "gpt-6\.2-sol" is not configured for \/v1\/messages/],
-  ['a field with an unknown price', JSON.stringify(claude({ speed: 'fast' })), 400, /speed is not supported/],
+  ['a body without a model', '{}', 404, /there is no model "undefined" here/],
+  [
+    'a model of the other API',
+    JSON.stringify(gpt()),
+    404,
+    /no model "gpt-6\.2-sol" here for \/v1\/messages, only claude-opus-5-6, claude-/,
+  ],
+  ['a field with an unknown price', JSON.stringify(claude({ speed: 'fast' })), 400, /leave speed out/],
   ['a body over 32 MB', 'x'.repeat(33 * 1024 * 1024), 413, /the body is over 33554432 bytes/],
 ];
 for (const [name, body, status, message] of malformed) {

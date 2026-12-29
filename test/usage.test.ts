@@ -123,6 +123,6 @@ test('a beta is let through only when its effect on the cost is known', () => {
     'anthropic-beta': 'thinking-binding-controls-2026-08-01',
   });
   for (const beta of ['fast-mode-2026-02-01', ',fast-mode-2026-02-01', 'thinking-binding-controls-2026-08-01, x']) {
-    assert.throws(() => headers(beta), /is not supported: a beta can change what a request costs/, beta);
+    assert.throws(() => headers(beta), /out of anthropic-beta: a beta can change what a request costs/, beta);
   }
 });

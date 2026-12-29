@@ -41,7 +41,7 @@ export const anthropic: Format = {
     const beta = incoming['anthropic-beta']?.toString();
     const unknown = beta?.split(/[\s,]+/).find((name) => name !== '' && !BETAS.has(name));
     if (unknown) {
-      throw new Refusal(400, `anthropic-beta ${unknown} is not supported: a beta can change what a request costs`);
+      throw new Refusal(400, `leave ${unknown} out of anthropic-beta: a beta can change what a request costs`);
     }
     const version = incoming['anthropic-version']?.toString();
     return { 'x-api-key': apiKey, 'anthropic-version': version, 'anthropic-beta': beta };
@@ -52,7 +52,7 @@ export const anthropic: Format = {
   measure(body, payload) {
     allowOnly(BODY, body);
     allowTools(body.tools, [undefined, null, 'custom']);
-    const maxTokens = wholeNumber(body.max_tokens, 'max_tokens', 0);
+    const maxTokens = wholeNumber(body.max_tokens, 'max_tokens', 0, 10_000_000);
     if (maxTokens === undefined) throw new Refusal(400, 'max_tokens is required: it bounds the cost of the answer');
     // quotes inside strings are escaped, so this only matches keys
     const caches = payload.includes('"cache_control":');

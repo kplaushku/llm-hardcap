@@ -31,7 +31,9 @@ export function createGateway({ pool, ...rest }: Omit<Context, 'breakers' | 'met
     const body = parseBody(await readBody(request));
     const model = config.models.get(String(body.model));
     if (model?.provider.format !== name) {
-      throw new Refusal(404, `model "${body.model}" is not configured for ${FORMATS[name].path}`);
+      const known = [...config.models.values()].filter(({ provider }) => provider.format === name);
+      const names = known.map((other) => other.name).join(', ');
+      throw new Refusal(404, `there is no model "${body.model}" here for ${FORMATS[name].path}, only ${names}`);
     }
     await proxy({ ...rest, breakers, metrics }, { format: FORMATS[name], tenant, model, body, request, response });
   }
@@ -127,5 +129,5 @@ function refuse(response: ServerResponse, { status, message, retryAfterSeconds }
 }
 
 function sendJson(response: ServerResponse, status: number, body: object): void {
-  response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  response.writeHead(status, { 'content-type': 'application/json' }).end(`${JSON.stringify(body)}\n`);
 }

@@ -22,5 +22,5 @@ class CheckThenCharge extends Ledger {
 
 const config = loadConfig('hardcap.json', process.env);
 const server = createGateway({ config, pool, ledger: new CheckThenCharge(pool), log: () => {} });
-await once(server.listen(Number(process.env.PORT)), 'listening');
+await once(server.listen(Number(process.env.PORT), process.env.HOST), 'listening');
 console.log(JSON.stringify({ message: 'listening', address: server.address() }));

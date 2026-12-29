@@ -28,9 +28,14 @@ export async function startGateway() {
     OPENAI_BASE_URL: openai.url,
   });
   const log: Record<string, unknown>[] = [];
-  const listen = async (ledger: Ledger): Promise<string> => {
-    const server = createGateway({ config, pool, ledger, log: (entry) => log.push(entry as Record<string, unknown>) });
-    await once(server.listen(0), 'listening');
+  const listen = async (ledger: Ledger, database = pool): Promise<string> => {
+    const server = createGateway({
+      config,
+      pool: database,
+      ledger,
+      log: (entry) => log.push(entry as Record<string, unknown>),
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
     after(() => {
       server.close();
       server.closeAllConnections();

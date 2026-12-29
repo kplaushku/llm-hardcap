@@ -82,7 +82,7 @@ function openaiAnswer(
   ];
 }
 
-export async function startFakeProvider(port = 0, script: Script = {}): Promise<FakeProvider> {
+export async function startFakeProvider(port = 0, script: Script = {}, host = '127.0.0.1'): Promise<FakeProvider> {
   const server = createServer(async (request, response) => {
     const body = await text(request);
     const { model, stream = false, stream_options } = JSON.parse(body);
@@ -145,13 +145,17 @@ export async function startFakeProvider(port = 0, script: Script = {}): Promise<
       await once(server, 'close');
     },
   };
-  server.listen(port);
+  server.listen(port, host);
   await once(server, 'listening');
   provider.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return provider;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { url } = await startFakeProvider(Number(process.env.PORT ?? 9000), JSON.parse(process.env.SCRIPT ?? '{}'));
+  const { url } = await startFakeProvider(
+    Number(process.env.PORT ?? 9000),
+    JSON.parse(process.env.SCRIPT ?? '{}'),
+    process.env.HOST,
+  );
   console.log(`fake provider listening on ${url}`);
 }

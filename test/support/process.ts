@@ -18,6 +18,7 @@ export async function spawnGateway(
     env: {
       ...process.env,
       DATABASE_URL: databaseUrl,
+      HOST: '127.0.0.1',
       PORT: '0',
       ANTHROPIC_API_KEY: 'a',
       ANTHROPIC_BASE_URL: provider.url,
