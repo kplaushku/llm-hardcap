@@ -357,7 +357,7 @@ test('a hold that cannot be settled does not cost the client its answer, and is 
   assert.match(await response.text(), /message_stop/);
   const { held, open } = await audit(pool, tenant.id);
   assert.equal(open, 1);
-  await pool.query('UPDATE holds SET expires_at = now() WHERE tenant_id = $1', [tenant.id]);
+  await pool.query("UPDATE holds SET expires_at = now() - interval '1 minute' WHERE tenant_id = $1", [tenant.id]);
   await new Ledger(pool).expire();
   assert.deepEqual(await audit(pool, tenant.id), { spent: held, held: 0n, open: 0 });
 });

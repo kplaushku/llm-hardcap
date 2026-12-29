@@ -39,7 +39,8 @@ function ask(url: string, key: string, body: object): Promise<number | undefined
   });
 }
 
-const expireHolds = () => pool.query('UPDATE holds SET expires_at = now() WHERE charged_micros IS NULL');
+const expireHolds = () =>
+  pool.query("UPDATE holds SET expires_at = now() - interval '1 minute' WHERE charged_micros IS NULL");
 
 test('killed in the middle of 20 streams: every hold survives, and is charged after a restart', async () => {
   provider.script = { prompt: 100, output: 100, gate: new Promise(() => {}), gateAt: 10 };
