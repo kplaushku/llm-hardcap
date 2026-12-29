@@ -1,0 +1,21 @@
+{
+  "name": "llm-hardcap",
+  "version": "0.1.0",
+  "description": "A gateway in front of LLM APIs that treats a tenant's budget as a hard limit",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "check": "tsc && biome check",
+    "test": "node --test 'test/*.test.ts'"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@types/node": "22.20.8",
+    "fast-check": "5.0.1",
+    "typescript": "7.1.2"
+  }
+}
