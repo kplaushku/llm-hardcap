@@ -117,6 +117,7 @@ test('each side sees only the headers meant for it', async () => {
   assert.equal(received?.['anthropic-workspace-id'], undefined);
   assert.equal(response.headers.get('retry-after'), '7');
   assert.equal(response.headers.get('x-account'), null);
+  assert.equal(response.headers.get('request-id'), null);
 });
 
 test('usage that is missing is charged as the worst case', async () => {
@@ -161,13 +162,19 @@ test('a client that leaves a stream aborts the call and pays for all the output 
   );
 });
 
-test('a client that leaves before the answer is charged the whole hold', async () => {
-  openai.script = { delay: 300 };
+test('clients that leave before the answer are charged the whole hold, and do not count against the provider', async () => {
+  anthropic.script = { delay: 300 };
   const tenant = await newTenant(pool, '1');
-  await assert.rejects(send(url + GPT, tenant, gpt(), { signal: AbortSignal.timeout(100) }));
+  const leave = () => assert.rejects(send(url + CLAUDE, tenant, claude(), { signal: AbortSignal.timeout(100) }));
+  await Promise.all([leave(), leave(), leave(), leave(), leave()]);
+  await settled(tenant);
+  anthropic.script = {};
+  assert.equal((await send(url + CLAUDE, tenant, claude())).status, 200);
   const { calls: made } = await settled(tenant);
-  assert.equal(made[0]?.basis, 'worst_case');
-  assert.equal(made[0]?.charged, made[0]?.held);
+  assert.deepEqual(
+    made.map((call) => [call.model, call.basis, call.basis === 'measured' || call.charged === call.held]),
+    [...Array(5).fill(['claude-opus-5-6', 'worst_case', true]), ['claude-opus-5-6', 'measured', true]],
+  );
 });
 
 test('a stream that breaks at the provider breaks for the client, and is not tried elsewhere', async () => {

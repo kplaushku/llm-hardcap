@@ -81,7 +81,11 @@ const mistakes: [string, object, RegExp][] = [
     },
     /must rise/,
   ],
-  ['a first tier with a threshold', { m: model({ prices: [{ ...PRICES, above_input_tokens: 9 }] }) }, /first tier/],
+  [
+    'a first tier with a threshold',
+    { m: model({ prices: [{ ...PRICES, above_input_tokens: 9 }] }) },
+    /every tier but the first/,
+  ],
   ['an unknown provider', { m: model({ provider: 'x' }) }, /model "m": no provider "x"/],
   ['an unknown fallback', { m: model({ fallback: ['x'] }) }, /model "m": no model "x" to fall back to/],
   [

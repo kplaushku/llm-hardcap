@@ -58,6 +58,7 @@ test('text counts in its longest Unicode form', () => {
   assert.ok(textBytes('\uFDFA') >= 15);
   assert.equal(Buffer.byteLength('\u{1D160}'.repeat(100)), 400);
   assert.ok(textBytes('\u{1D160}'.repeat(100)) >= 900);
+  assert.deepEqual([textBytes('\u{1D160}\uFB01'), Buffer.byteLength('\u{1D160}\uFB01'.normalize('NFKC'))], [15, 14]);
 });
 
 test('no usage inside the bound costs more than the worst case', () => {
@@ -112,6 +113,16 @@ test('a cache write is held at the price of the lifetime the request asks for', 
   assert.ok(cached() > plain * 1.2);
   assert.ok(cached('1h') > plain * 1.9);
   assert.equal(claude(user({ type: 'text', text: '"cache_control":{"ttl":"1h"}' })).cacheWrites, 'none');
+});
+
+test('a price tier counts only for prompts that could reach it', () => {
+  const haiku = models.get('claude-haiku-5-5') as Model;
+  const dollarsPerMillion = (text: string) => {
+    const demand = claude({ max_tokens: 0, messages: [{ role: 'user', content: text }] });
+    return Number(worstCase(haiku, demand).cost) / (demand.textBytes + haiku.overhead_tokens);
+  };
+  assert.equal(dollarsPerMillion('x'.repeat(90_000)).toFixed(3), '0.100');
+  assert.equal(dollarsPerMillion('x'.repeat(110_000)).toFixed(3), '0.500');
 });
 
 test('an image counts by its token limit, not by the size of its data', () => {
