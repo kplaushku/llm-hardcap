@@ -1,0 +1,35 @@
+# Local setup with a fake provider, no API key needed.
+services:
+  postgres:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    environment:
+      POSTGRES_PASSWORD: hardcap
+    healthcheck:
+      test: [CMD, pg_isready, --host, 127.0.0.1, --username, postgres]
+      interval: 1s
+      retries: 60
+
+  provider:
+    build:
+      context: .
+      target: fake-provider
+    environment:
+      SCRIPT: '{"output": 100, "pace": 50}'
+
+  gateway:
+    build: .
+    depends_on:
+      postgres: { condition: service_healthy }
+      provider: { condition: service_started }
+    environment:
+      DATABASE_URL: postgres://postgres:hardcap@postgres/postgres
+      ANTHROPIC_BASE_URL: http://provider:9000
+      ANTHROPIC_API_KEY: not-a-real-key
+      OPENAI_BASE_URL: http://provider:9000
+      OPENAI_API_KEY: not-a-real-key
+    ports:
+      - 127.0.0.1:${HARDCAP_PORT:-8080}:8080
+    healthcheck:
+      test: [CMD, wget, --quiet, --output-document=-, http://127.0.0.1:8080/healthz]
+      interval: 1s
+      retries: 60
