@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { after, afterEach, mock, test } from 'node:test';
 import type { Model } from '../src/config.ts';
 import type { JsonObject } from '../src/demand.ts';
+import { Ledger } from '../src/ledger.ts';
 import { cost } from '../src/pricing.ts';
 import { audit } from './support/audit.ts';
 import type { FakeProvider } from './support/fake-provider.ts';
 import { direct, newTenant, PROVIDER_KEY, send, startGateway, type TestTenant } from './support/gateway.ts';
 import { until } from './support/until.ts';
 
-const { url, pool, config, log, anthropic, openai } = await startGateway();
+const { url, listen, pool, config, log, anthropic, openai } = await startGateway();
 const PROMPT = 'the prompt nobody but the provider may see';
 const CLAUDE = '/v1/messages';
 const GPT = '/v1/chat/completions';
@@ -319,6 +320,29 @@ test('a request that can never fit gets a 402, one that has to wait gets a 429',
   gate.resolve();
   assert.equal((await first).status, 200);
   assert.equal((await send(url + CLAUDE, tenant, body)).status, 200);
+});
+
+test('while the ledger cannot take holds, nothing is sent to a provider', async () => {
+  class NoHolds extends Ledger {
+    override hold = () => Promise.reject(new Error('the database is down'));
+  }
+  const response = await send((await listen(new NoHolds(pool))) + CLAUDE, await newTenant(pool, '1'), claude());
+  assert.deepEqual([response.status, response.headers.get('retry-after')], [503, '1']);
+  assert.equal(anthropic.received.length, 0);
+});
+
+test('a hold that cannot be settled does not cost the client its answer, and is charged in full later', async () => {
+  class NoSettling extends Ledger {
+    override settle = () => Promise.reject(new Error('the database is down'));
+  }
+  const tenant = await newTenant(pool, '1');
+  const response = await send((await listen(new NoSettling(pool))) + CLAUDE, tenant, claude({ stream: true }));
+  assert.match(await response.text(), /message_stop/);
+  const { held, open } = await audit(pool, tenant.id);
+  assert.equal(open, 1);
+  await pool.query('UPDATE holds SET expires_at = now() WHERE tenant_id = $1', [tenant.id]);
+  await new Ledger(pool).expire();
+  assert.deepEqual(await audit(pool, tenant.id), { spent: held, held: 0n, open: 0 });
 });
 
 test('of 100 requests at once, no more reach the provider than the budget can pay for', async () => {

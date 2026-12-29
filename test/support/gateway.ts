@@ -20,6 +20,7 @@ export interface TestTenant {
 export async function startGateway() {
   const { pool } = await freshDatabase();
   const [anthropic, openai] = [await startFakeProvider(), await startFakeProvider()];
+  after(() => Promise.all([anthropic.close(), openai.close()]));
   const config = loadConfig('hardcap.json', {
     ANTHROPIC_API_KEY: PROVIDER_KEY,
     OPENAI_API_KEY: PROVIDER_KEY,
@@ -27,21 +28,16 @@ export async function startGateway() {
     OPENAI_BASE_URL: openai.url,
   });
   const log: Record<string, unknown>[] = [];
-  const server = createGateway({
-    config,
-    pool,
-    ledger: new Ledger(pool),
-    log: (entry) => log.push(entry as Record<string, unknown>),
-  });
-  server.listen(0);
-  await once(server, 'listening');
-  after(async () => {
-    server.close();
-    server.closeAllConnections();
-    await Promise.all([anthropic.close(), openai.close()]);
-  });
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  return { url, pool, config, log, anthropic, openai };
+  const listen = async (ledger: Ledger): Promise<string> => {
+    const server = createGateway({ config, pool, ledger, log: (entry) => log.push(entry as Record<string, unknown>) });
+    await once(server.listen(0), 'listening');
+    after(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  };
+  return { url: await listen(new Ledger(pool)), listen, pool, config, log, anthropic, openai };
 }
 
 let tenants = 0;
