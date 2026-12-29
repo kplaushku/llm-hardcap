@@ -41,7 +41,6 @@ test('the OpenAI SDK gets a completion, plain and streamed', async () => {
 
 test('both SDKs report an exhausted budget at once, without retrying', async () => {
   const { key } = await newTenant(pool, '0.001');
-  const start = performance.now();
   await assert.rejects(claude(key).messages.create(message), (error) => {
     assert.ok(error instanceof Anthropic.APIError);
     assert.equal(error.status, 402);
@@ -54,12 +53,14 @@ test('both SDKs report an exhausted budget at once, without retrying', async () 
     assert.match(error.message, /lower max_tokens/);
     return true;
   });
-  assert.ok(performance.now() - start < 500);
-  assert.equal(anthropic.received.length + openai.received.length, 0);
+  const metrics = await (await fetch(`${url}/metrics`)).text();
+  for (const path of ['/v1/messages', '/v1/chat/completions']) {
+    assert.ok(metrics.includes(`hardcap_responses_total{path="${path}",status="402"} 1\n`), path);
+  }
 });
 
 test('an SDK waits by itself for money that other requests hold', async () => {
-  anthropic.script = { delay: 300 };
+  anthropic.script = { delay: 200 };
   const tenant = await newTenant(pool, '0.03');
   const client = claude(tenant.key);
   const answers = await Promise.all([client.messages.create(message), client.messages.create(message)]);

@@ -16,7 +16,7 @@ import { Refusal } from './refusal.ts';
 // https://platform.claude.com/docs/en/api/messages/create
 const BODY = new Set(
   `model max_tokens messages system stream stop_sequences temperature top_p top_k metadata thinking output_config tools
-   tool_choice cache_control service_tier diagnostics`.split(/\s+/),
+   tool_choice cache_control service_tier`.split(/\s+/),
 );
 const MESSAGE = new Set(['role', 'content']);
 

@@ -12,7 +12,8 @@
     "start": "node src/main.ts",
     "admin": "node src/admin.ts",
     "check": "tsc && biome check",
-    "test": "node test/support/with-postgres.ts node --test 'test/*.test.ts'"
+    "test": "node test/support/with-postgres.ts node --test 'test/*.test.ts'",
+    "bench": "node test/support/with-postgres.ts node bench/bench.ts"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "1.25.0",

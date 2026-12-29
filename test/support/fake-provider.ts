@@ -12,6 +12,8 @@ export interface Script {
   usage?: object | null;
   delay?: number;
   pace?: number;
+  gate?: Promise<unknown>;
+  gateAt?: number;
   breakAfter?: number;
   sliceBytes?: number;
 }
@@ -91,6 +93,7 @@ export async function startFakeProvider(port = 0, script: Script = {}): Promise<
     provider.received.push({ path: request.url ?? '', headers: request.headers, body, billed, finished });
 
     if (now.delay) await sleep(now.delay);
+    if (now.gateAt === undefined) await now.gate;
     if (now.breakAfter === 0) return request.socket.destroy();
     if (now.status) {
       const error = { type: 'error', error: { type: 'fake_error', message: `status ${now.status}, key sk-…abcd` } };
@@ -119,6 +122,7 @@ export async function startFakeProvider(port = 0, script: Script = {}): Promise<
         return void response.socket?.destroy();
       }
       if (now.pace) await sleep(now.pace);
+      if (index === now.gateAt) await now.gate;
       if (response.destroyed) return;
       const bytes = Buffer.from(part);
       const size = now.sliceBytes ?? bytes.length;

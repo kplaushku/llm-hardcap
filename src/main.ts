@@ -4,7 +4,6 @@ import { connect } from './database.ts';
 import { Ledger } from './ledger.ts';
 import { createGateway } from './server.ts';
 
-const SWEEP_MS = 5000;
 const { DATABASE_URL, HARDCAP_CONFIG = 'hardcap.json', PORT = '8080' } = process.env;
 const log = (entry: object) => console.log(JSON.stringify({ time: new Date().toISOString(), ...entry }));
 
@@ -14,14 +13,16 @@ try {
   const pool = await connect(DATABASE_URL);
   const ledger = new Ledger(pool);
 
-  const sweeper = setInterval(async () => {
+  const sweep = async () => {
     try {
       const expired = await ledger.expire();
       if (expired > 0) log({ message: `charged in full ${expired} holds that nobody settled in time` });
     } catch (error) {
       log({ message: `cannot look for expired holds: ${(error as Error).message}` });
     }
-  }, SWEEP_MS);
+  };
+  await sweep();
+  const sweeper = setInterval(sweep, 5000);
 
   const server = createGateway({ config, pool, ledger, log });
   await once(server.listen(Number(PORT)), 'listening');
@@ -30,6 +31,8 @@ try {
   const stop = () => {
     clearInterval(sweeper);
     server.close(() => pool.end());
+    // keep-alive clients would block the shutdown
+    server.prependListener('request', (_request, response) => response.setHeader('connection', 'close'));
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
