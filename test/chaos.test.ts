@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { after, afterEach, test } from 'node:test';
 import { loadConfig, type Model } from '../src/config.ts';
 import { cost } from '../src/pricing.ts';
@@ -25,6 +26,18 @@ const billed = () =>
   provider.received.reduce((sum, { billed: { prompt, output } }) => {
     return sum + cost(prices, { input: prompt, cache_read: 0, cache_write: 0, cache_write_long: 0, output });
   }, 0n);
+
+function ask(url: string, key: string, body: object): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const call = http.request(`${url}/v1/messages`, { method: 'POST', headers: { 'x-api-key': key } }, (response) => {
+      response
+        .on('error', () => {})
+        .on('close', () => resolve(response.statusCode))
+        .resume();
+    });
+    call.on('error', () => resolve(undefined)).end(JSON.stringify(body));
+  });
+}
 
 const expireHolds = () => pool.query('UPDATE holds SET expires_at = now() WHERE charged_micros IS NULL');
 
@@ -65,26 +78,28 @@ test('killed again and again under load: the charges cover the invoice, and the 
     let running = true;
     const client = async (stream: boolean) => {
       while (running) {
-        const response = await send(`${gateway.url}/v1/messages`, tenant, { ...request, stream }).catch(
-          () => undefined,
-        );
-        if (response && response.status !== 200) refused += 1;
-        await response?.text().catch(() => undefined);
+        const status = await ask(gateway.url, tenant.key, { ...request, stream });
+        if (status === 402 || status === 429) refused += 1;
       }
     };
     const clients = Array.from({ length: 20 }, (_, i) => client(i % 2 === 0));
-    await until(() => provider.received.length >= receivedBefore + requests || refused > refusedBefore);
-    await gateway.kill('SIGKILL');
-    running = false;
+    try {
+      await until(() => provider.received.length >= receivedBefore + requests || refused > refusedBefore);
+    } finally {
+      running = false;
+      await gateway.kill('SIGKILL');
+    }
     await Promise.all(clients);
     await audit(pool, tenant.id);
   }
-  await expireHolds();
   const last = await spawnGateway(databaseUrl, provider);
+  await until(async () => {
+    await expireHolds();
+    return (await audit(pool, tenant.id)).open === 0;
+  });
   await last.kill('SIGKILL');
 
-  const { spent, held } = await audit(pool, tenant.id);
-  assert.equal(held, 0n);
+  const { spent } = await audit(pool, tenant.id);
   assert.ok(billed() <= spent && spent <= 250_000n, `billed ${billed()}, charged ${spent}`);
   const { rows } = await pool.query('SELECT DISTINCT basis FROM holds WHERE tenant_id = $1 ORDER BY basis', [
     tenant.id,
