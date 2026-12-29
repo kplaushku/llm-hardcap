@@ -64,7 +64,7 @@ export function addContent(demand: Demand, content: unknown, where: string, kind
     if (!isObject(part)) throw new Refusal(400, `${at} must be an object`);
     const kind = kinds.get(part.type);
     if (kind === undefined) {
-      throw new Refusal(400, `${at} has type ${part.type}, which is not supported: its cost has no known bound`);
+      throw new Refusal(400, `leave ${at} out: content of type ${part.type} has no known limit to what it costs`);
     }
     if (kind === 'opaque') demand.opaque = true;
     if (typeof kind === 'function') {
@@ -89,7 +89,7 @@ export function allowTools(tools: unknown, types: readonly unknown[]): void {
     if (!types.includes(type)) {
       throw new Refusal(
         400,
-        `tools[${index}] has type ${type}, which is not supported: only tools you run yourself are`,
+        `leave tools[${index}] out: only tools that you run yourself are supported, not type ${type}`,
       );
     }
   }
@@ -99,7 +99,7 @@ export function allowTools(tools: unknown, types: readonly unknown[]): void {
 export function allowOnly(known: ReadonlySet<string>, object: JsonObject, where = ''): void {
   for (const field of Object.keys(object)) {
     if (!known.has(field)) {
-      throw new Refusal(400, `${where}${field} is not supported: this gateway does not know what it can cost`);
+      throw new Refusal(400, `leave ${where}${field} out: this gateway does not know what it can cost`);
     }
   }
 }

@@ -131,7 +131,8 @@ async function attempt(
   if (rejectedKey || status >= 500) breaker.failed();
   else breaker.succeeded();
   // the provider's message can quote parts of the key
-  if (rejectedKey) return new Refusal(502, `provider "${provider.name}" refused the gateway's own credentials`);
+  if (rejectedKey)
+    return new Refusal(502, `provider "${provider.name}" rejects the gateway's own key: tell whoever runs the gateway`);
   if (status === 429 || status >= 500) return answer;
   respond(response, answer);
   return undefined;

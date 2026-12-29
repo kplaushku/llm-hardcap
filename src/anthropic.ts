@@ -41,7 +41,7 @@ export const anthropic: Format = {
     const beta = incoming['anthropic-beta']?.toString();
     const unknown = beta?.split(/[\s,]+/).find((name) => name !== '' && !BETAS.has(name));
     if (unknown) {
-      throw new Refusal(400, `anthropic-beta ${unknown} is not supported: a beta can change what a request costs`);
+      throw new Refusal(400, `leave ${unknown} out of anthropic-beta: a beta can change what a request costs`);
     }
     const version = incoming['anthropic-version']?.toString();
     return { 'x-api-key': apiKey, 'anthropic-version': version, 'anthropic-beta': beta };
