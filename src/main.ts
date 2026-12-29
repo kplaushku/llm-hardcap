@@ -4,7 +4,7 @@ import { connect } from './database.ts';
 import { Ledger } from './ledger.ts';
 import { createGateway } from './server.ts';
 
-const { DATABASE_URL, HARDCAP_CONFIG = 'hardcap.json', PORT = '8080' } = process.env;
+const { DATABASE_URL, HARDCAP_CONFIG = 'hardcap.json', HOST, PORT = '8080' } = process.env;
 const log = (entry: object) => console.log(JSON.stringify({ time: new Date().toISOString(), ...entry }));
 
 try {
@@ -25,7 +25,7 @@ try {
   const sweeper = setInterval(sweep, 5000);
 
   const server = createGateway({ config, pool, ledger, log });
-  await once(server.listen(Number(PORT)), 'listening');
+  await once(server.listen(Number(PORT), HOST), 'listening');
   log({ message: 'listening', address: server.address() });
 
   const stop = () => {
