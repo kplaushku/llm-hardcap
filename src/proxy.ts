@@ -39,12 +39,12 @@ export async function proxy(context: Context, exchange: Exchange): Promise<void>
   let problem: Refusal | Answer | undefined;
   for (const name of [model.name, ...model.fallback]) {
     // AbortSignal.timeout stays in memory until the deadline
-    const call = new AbortController();
-    const stop = () => call.abort();
+    const controller = new AbortController();
+    const stop = () => controller.abort();
     const deadline = setTimeout(stop, config.requestTimeoutMs);
     response.on('close', stop);
     try {
-      problem = await attempt(context, exchange, config.models.get(name) as Model, call.signal);
+      problem = await attempt(context, exchange, config.models.get(name) as Model, controller.signal);
     } finally {
       clearTimeout(deadline);
       response.off('close', stop);
