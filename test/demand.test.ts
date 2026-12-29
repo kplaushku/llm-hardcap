@@ -120,17 +120,12 @@ test('an image counts by its token limit, not by the size of its data', () => {
     source: { type: 'base64', media_type: 'image/png', data },
   });
   const small = claude(user(image('AAAA')));
-  const nested = claude(
-    user({ type: 'tool_result', tool_use_id: 't', content: [image('A'.repeat(4_000_000))] }),
-  );
+  const nested = claude(user({ type: 'tool_result', tool_use_id: 't', content: [image('A'.repeat(4_000_000))] }));
   assert.equal(nested.images, 1);
   assert.ok(nested.textBytes < small.textBytes + 100);
   assert.ok(heldForPrompt(opus, small) >= 4784);
   const url = (link: string) => gpt(user({ type: 'image_url', image_url: { url: link } }));
-  assert.equal(
-    url(`data:image/png;base64,${'A'.repeat(4000)}`).textBytes,
-    url('data:image/png;base64,').textBytes,
-  );
+  assert.equal(url(`data:image/png;base64,${'A'.repeat(4000)}`).textBytes, url('data:image/png;base64,').textBytes);
   assert.throws(() => worstCase(sol, url('https://example.com/a.png')), /image_tokens is not configured/);
 });
 
@@ -145,15 +140,9 @@ test('text cannot be passed off as image data', () => {
 
 test('content whose length says nothing is held at the whole context window', () => {
   const window = opus.context_window;
-  assert.equal(
-    heldForPrompt(opus, claude(user({ type: 'document', source: { type: 'url', url: 'x' } }))),
-    window,
-  );
+  assert.equal(heldForPrompt(opus, claude(user({ type: 'document', source: { type: 'url', url: 'x' } }))), window);
   const thinking = { type: 'thinking', thinking: '', signature: 'EqQB' };
-  assert.equal(
-    heldForPrompt(opus, claude({ messages: [{ role: 'assistant', content: [thinking] }] })),
-    window,
-  );
+  assert.equal(heldForPrompt(opus, claude({ messages: [{ role: 'assistant', content: [thinking] }] })), window);
   assert.ok(gpt(user({ type: 'file', file: { file_id: 'f' } })).opaque);
 });
 
@@ -165,46 +154,26 @@ test('the output bound follows the limit in the request, or the model when there
 
 const refusals: [string, () => Demand, RegExp][] = [
   ['a request without max_tokens', () => claude({ max_tokens: undefined }), /max_tokens is required/],
-  [
-    'a max_tokens that is not a whole number',
-    () => claude({ max_tokens: 1.5 }),
-    /max_tokens must be a whole number/,
-  ],
+  ['a max_tokens that is not a whole number', () => claude({ max_tokens: 1.5 }), /max_tokens must be a whole number/],
   ['a negative max_tokens', () => gpt({ max_tokens: -1 }), /max_tokens must be a whole number of at least 1/],
   ['fast mode', () => claude({ speed: 'fast' }), /^speed is not supported/],
   ['US-only inference', () => claude({ inference_geo: 'us' }), /^inference_geo is not supported/],
-  [
-    'a service tier with its own price',
-    () => gpt({ service_tier: 'priority' }),
-    /^service_tier is not supported/,
-  ],
+  ['a service tier with its own price', () => gpt({ service_tier: 'priority' }), /^service_tier is not supported/],
   ['a chat template', () => gpt({ chat_template: '{{ x }}' }), /^chat_template is not supported/],
   [
     'a tool that runs at the provider',
     () => claude({ tools: [{ type: 'web_search_20260318' }] }),
     /tools\[0\] has type web_search/,
   ],
-  [
-    'a hosted tool in a chat',
-    () => gpt({ tools: [{ type: 'web_search' }] }),
-    /tools\[0\] has type web_search/,
-  ],
-  [
-    'an unknown block',
-    () => claude(user({ type: 'container_upload' })),
-    /content\[0\] has type container_upload/,
-  ],
+  ['a hosted tool in a chat', () => gpt({ tools: [{ type: 'web_search' }] }), /tools\[0\] has type web_search/],
+  ['an unknown block', () => claude(user({ type: 'container_upload' })), /content\[0\] has type container_upload/],
   [
     'an unknown block inside a tool result',
     () => claude(user({ type: 'tool_result', content: [{ type: 'x' }] })),
     /content\[0\]\.content\[0\] has type x/,
   ],
   ['audio', () => gpt(user({ type: 'input_audio' })), /has type input_audio/],
-  [
-    'a type that is a name on every object',
-    () => claude(user({ type: 'constructor' })),
-    /has type constructor/,
-  ],
+  ['a type that is a name on every object', () => claude(user({ type: 'constructor' })), /has type constructor/],
   [
     'content that is a single object',
     () => claude({ messages: [{ role: 'user', content: { type: 'image' } }] }),

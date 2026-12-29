@@ -72,11 +72,7 @@ test('OpenAI: the usage chunk is requested always, and shown only to a client th
   const silent = openai.stream({ stream: true });
   assert.deepEqual(follow(silent, chunks), [true, false, true]);
   assert.deepEqual([silent.complete, silent.reported], [true, { prompt_tokens: 1 }]);
-  assert.deepEqual(follow(openai.stream({ stream_options: { include_usage: true } }), chunks), [
-    true,
-    true,
-    true,
-  ]);
+  assert.deepEqual(follow(openai.stream({ stream_options: { include_usage: true } }), chunks), [true, true, true]);
   assert.deepEqual(openai.outgoing({ stream: true, stream_options: { include_obfuscation: false } }), {
     stream: true,
     stream_options: { include_obfuscation: false, include_usage: true },
@@ -114,29 +110,19 @@ test('usage that makes no sense counts as missing', () => {
 
 test('events that are not JSON are passed on and ignored', () => {
   for (const reader of [anthropic.stream({}), openai.stream({})]) {
-    assert.deepEqual(follow(reader, ['', 'keep-alive', '[1]', '{"type":"new_event"}']), [
-      true,
-      true,
-      true,
-      true,
-    ]);
+    assert.deepEqual(follow(reader, ['', 'keep-alive', '[1]', '{"type":"new_event"}']), [true, true, true, true]);
     assert.equal(reader.complete, false);
   }
 });
 
 test('a beta is let through only when its effect on the cost is known', () => {
-  const headers = (beta: string) =>
-    anthropic.headers('k', { 'anthropic-beta': beta, 'anthropic-version': 'v' });
+  const headers = (beta: string) => anthropic.headers('k', { 'anthropic-beta': beta, 'anthropic-version': 'v' });
   assert.deepEqual(headers('thinking-binding-controls-2026-08-01'), {
     'x-api-key': 'k',
     'anthropic-version': 'v',
     'anthropic-beta': 'thinking-binding-controls-2026-08-01',
   });
-  for (const beta of [
-    'fast-mode-2026-02-01',
-    ',fast-mode-2026-02-01',
-    'thinking-binding-controls-2026-08-01, x',
-  ]) {
+  for (const beta of ['fast-mode-2026-02-01', ',fast-mode-2026-02-01', 'thinking-binding-controls-2026-08-01, x']) {
     assert.throws(() => headers(beta), /is not supported: a beta can change what a request costs/, beta);
   }
 });

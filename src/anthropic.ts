@@ -38,21 +38,13 @@ export const anthropic: Format = {
   path: '/v1/messages',
 
   headers(apiKey, incoming) {
-    const version = incoming['anthropic-version']?.toString();
     const beta = incoming['anthropic-beta']?.toString();
-    const names = beta?.split(',').map((name) => name.trim()) ?? [];
-    const unknown = names.find((name) => name !== '' && !BETAS.has(name));
+    const unknown = beta?.split(/[\s,]+/).find((name) => name !== '' && !BETAS.has(name));
     if (unknown) {
-      throw new Refusal(
-        400,
-        `anthropic-beta ${unknown} is not supported: a beta can change what a request costs`,
-      );
+      throw new Refusal(400, `anthropic-beta ${unknown} is not supported: a beta can change what a request costs`);
     }
-    return {
-      ...(apiKey && { 'x-api-key': apiKey }),
-      ...(version && { 'anthropic-version': version }),
-      ...(beta && { 'anthropic-beta': beta }),
-    };
+    const version = incoming['anthropic-version']?.toString();
+    return { 'x-api-key': apiKey, 'anthropic-version': version, 'anthropic-beta': beta };
   },
 
   outgoing: (body) => body,
@@ -61,8 +53,7 @@ export const anthropic: Format = {
     allowOnly(BODY, body);
     allowTools(body.tools, [undefined, null, 'custom']);
     const maxTokens = wholeNumber(body.max_tokens, 'max_tokens', 0);
-    if (maxTokens === undefined)
-      throw new Refusal(400, 'max_tokens is required: it bounds the cost of the answer');
+    if (maxTokens === undefined) throw new Refusal(400, 'max_tokens is required: it bounds the cost of the answer');
     // quotes inside strings are escaped, so this only matches keys
     const caches = payload.includes('"cache_control":');
     const demand: Demand = {
@@ -82,11 +73,7 @@ export const anthropic: Format = {
     if (!isObject(reported)) return undefined;
     const written = tokenCount(reported.cache_creation_input_tokens);
     const split = isObject(reported.cache_creation) ? reported.cache_creation : undefined;
-    const long = split
-      ? tokenCount(split.ephemeral_1h_input_tokens)
-      : demand.cacheWrites === 'long'
-        ? written
-        : 0;
+    const long = split ? tokenCount(split.ephemeral_1h_input_tokens) : demand.cacheWrites === 'long' ? written : 0;
     return validUsage({
       input: tokenCount(reported.input_tokens ?? Number.NaN),
       cache_read: tokenCount(reported.cache_read_input_tokens),
@@ -103,8 +90,7 @@ export const anthropic: Format = {
     read(data) {
       const event = parseJson(data);
       if (!isObject(event)) return true;
-      const usage =
-        event.type === 'message_start' && isObject(event.message) ? event.message.usage : event.usage;
+      const usage = event.type === 'message_start' && isObject(event.message) ? event.message.usage : event.usage;
       if (isObject(usage)) {
         const counts = Object.entries(usage).filter(([, count]) => count !== null);
         this.reported = { ...(this.reported as object), ...Object.fromEntries(counts) };

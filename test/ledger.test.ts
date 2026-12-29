@@ -53,9 +53,7 @@ test('an expired hold is charged in full, and settling it afterwards changes not
 
 test('two gateways sweeping at the same time charge each expired hold once', async () => {
   const ids = await Promise.all([tenantWithLimit(1000n), tenantWithLimit(1000n), tenantWithLimit(1000n)]);
-  await Promise.all(
-    ids.flatMap((id) => Array.from({ length: 30 }, () => ledger.hold(id, 'm', 10n, ALREADY_EXPIRED))),
-  );
+  await Promise.all(ids.flatMap((id) => Array.from({ length: 30 }, () => ledger.hold(id, 'm', 10n, ALREADY_EXPIRED))));
   const otherPool = await connect(url);
   try {
     const [here, there] = await Promise.all([ledger.expire(), new Ledger(otherPool).expire()]);
@@ -67,9 +65,7 @@ test('two gateways sweeping at the same time charge each expired hold once', asy
 });
 
 type Step =
-  | { do: 'hold'; amount: bigint; ttl: number }
-  | { do: 'settle'; which: number; percent: bigint }
-  | { do: 'expire' };
+  { do: 'hold'; amount: bigint; ttl: number } | { do: 'settle'; which: number; percent: bigint } | { do: 'expire' };
 
 const step: fc.Arbitrary<Step> = fc.oneof(
   fc.record({

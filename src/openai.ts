@@ -1,12 +1,4 @@
-import {
-  addMessages,
-  allowOnly,
-  allowTools,
-  isObject,
-  type PartKind,
-  textBytes,
-  wholeNumber,
-} from './demand.ts';
+import { addMessages, allowOnly, allowTools, isObject, type PartKind, textBytes, wholeNumber } from './demand.ts';
 import { type Format, parseJson, tokenCount, validUsage } from './format.ts';
 
 // Fields that are not listed are refused, they can change the price.
@@ -38,7 +30,7 @@ const PARTS = new Map<unknown, PartKind>([
 export const openai: Format = {
   path: '/v1/chat/completions',
 
-  headers: (apiKey) => ({ ...(apiKey && { authorization: `Bearer ${apiKey}` }) }),
+  headers: (apiKey) => ({ authorization: apiKey && `Bearer ${apiKey}` }),
 
   outgoing(body) {
     if (body.stream !== true) return body;
