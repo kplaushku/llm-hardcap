@@ -15,10 +15,12 @@
     "test": "node test/support/with-postgres.ts node --test 'test/*.test.ts'"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "1.25.0",
     "@biomejs/biome": "2.6.12",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
     "fast-check": "5.0.1",
+    "openai": "7.82.1",
     "typescript": "7.1.2"
   },
   "dependencies": {
