@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, mock, test } from 'node:test';
+import pg from 'pg';
 import type { Model } from '../src/config.ts';
 import type { JsonObject } from '../src/demand.ts';
 import { Ledger } from '../src/ledger.ts';
@@ -276,6 +277,14 @@ test('a provider that keeps failing is left alone, then probed once', async () =
   assert.equal(openai.received.length, 7);
 
   mock.timers.tick(30_000);
+  openai.script = { gate: new Promise(() => {}) };
+  const client = new AbortController();
+  const left = send(url + GPT, tenant, gpt(), { signal: client.signal });
+  await until(() => openai.received.length === 8);
+  client.abort();
+  await assert.rejects(left);
+  await settled(tenant);
+
   const gate = Promise.withResolvers<void>();
   openai.script = { gate: gate.promise };
   const statuses: number[] = [];
@@ -328,6 +337,14 @@ test('while the ledger cannot take holds, nothing is sent to a provider', async 
   }
   const response = await send((await listen(new NoHolds(pool))) + CLAUDE, await newTenant(pool, '1'), claude());
   assert.deepEqual([response.status, response.headers.get('retry-after')], [503, '1']);
+  assert.equal(anthropic.received.length, 0);
+});
+
+test('without a database the gateway says that it is not healthy, and lets nobody in', async () => {
+  const database = new pg.Pool({ connectionString: 'postgres://127.0.0.1:1/nothing' });
+  const address = await listen(new Ledger(database), database);
+  assert.equal((await fetch(`${address}/healthz`)).status, 503);
+  assert.equal((await send(address + CLAUDE, await newTenant(pool, '1'), claude())).status, 503);
   assert.equal(anthropic.received.length, 0);
 });
 

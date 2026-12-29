@@ -34,12 +34,21 @@ export interface Exchange {
 }
 
 export async function proxy(context: Context, exchange: Exchange): Promise<void> {
+  const { config } = context;
   const { model, response } = exchange;
-  const client = new AbortController();
-  response.on('close', () => client.abort());
   let problem: Refusal | Answer | undefined;
   for (const name of [model.name, ...model.fallback]) {
-    problem = await attempt(context, exchange, context.config.models.get(name) as Model, client.signal);
+    // AbortSignal.timeout stays in memory until the deadline
+    const call = new AbortController();
+    const stop = () => call.abort();
+    const deadline = setTimeout(stop, config.requestTimeoutMs);
+    response.on('close', stop);
+    try {
+      problem = await attempt(context, exchange, config.models.get(name) as Model, call.signal);
+    } finally {
+      clearTimeout(deadline);
+      response.off('close', stop);
+    }
     if (!problem) return;
   }
   if (problem instanceof Refusal) throw problem;
@@ -51,7 +60,7 @@ async function attempt(
   { config, ledger, breakers, metrics, log }: Context,
   { format, tenant, body, request, response }: Exchange,
   model: Model,
-  client: AbortSignal,
+  signal: AbortSignal,
 ): Promise<Refusal | Answer | undefined> {
   const { provider } = model;
   // send what was measured, duplicate keys could be parsed differently
@@ -92,14 +101,16 @@ async function attempt(
     return settle(usage ? cost(model.prices, usage) : hold.amount, usage && complete ? 'measured' : 'worst_case');
   };
 
-  const signal = AbortSignal.any([client, AbortSignal.timeout(config.requestTimeoutMs)]);
   let answer: Answer;
   try {
     answer = await call(provider.base_url + format.path, headers, payload, signal);
   } catch (error) {
     const { sent, message } = error as UpstreamFailure;
     await (sent ? settle(hold.amount, 'worst_case') : settle(0n, 'not_billed'));
-    if (client.aborted) return undefined;
+    if (response.destroyed) {
+      breaker.leave();
+      return undefined;
+    }
     breaker.failed();
     log({ provider: provider.name, message });
     return new Refusal(502, `provider "${provider.name}" did not answer: retry, or use another model`);
