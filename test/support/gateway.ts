@@ -17,7 +17,7 @@ export interface TestTenant {
   key: string;
 }
 
-export async function startGateway(changes: { requestTimeoutMs?: number } = {}) {
+export async function startGateway() {
   const { pool } = await freshDatabase();
   const [anthropic, openai] = [await startFakeProvider(), await startFakeProvider()];
   const config = loadConfig('hardcap.json', {
@@ -28,7 +28,7 @@ export async function startGateway(changes: { requestTimeoutMs?: number } = {}) 
   });
   const log: Record<string, unknown>[] = [];
   const server = createGateway({
-    config: { ...config, ...changes },
+    config,
     pool,
     ledger: new Ledger(pool),
     log: (entry) => log.push(entry as Record<string, unknown>),

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { loadConfig, type Model } from '../src/config.ts';
 import { cost } from '../src/pricing.ts';
 import { audit } from './support/audit.ts';
 import { freshDatabase } from './support/database.ts';
 import { startFakeProvider } from './support/fake-provider.ts';
-import { newTenant, send, type TestTenant } from './support/gateway.ts';
+import { newTenant, send } from './support/gateway.ts';
 import { spawnGateway } from './support/process.ts';
+import { until } from './support/until.ts';
 
 const { url: databaseUrl, pool } = await freshDatabase();
 const provider = await startFakeProvider();
@@ -26,20 +26,13 @@ const billed = () =>
     return sum + cost(prices, { input: prompt, cache_read: 0, cache_write: 0, cache_write_long: 0, output });
   }, 0n);
 
-async function untilNothingIsHeld(tenant: TestTenant) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const balance = await audit(pool, tenant.id);
-    if (balance.open === 0) return balance;
-    await sleep(100);
-  }
-  throw new Error('holds were still open after ten seconds');
-}
+const expireHolds = () => pool.query('UPDATE holds SET expires_at = now() WHERE charged_micros IS NULL');
 
 test('killed in the middle of 20 streams: every hold survives, and is charged after a restart', async () => {
-  provider.script = { prompt: 100, output: 100, pace: 10 };
+  provider.script = { prompt: 100, output: 100, gate: new Promise(() => {}), gateAt: 10 };
   const tenant = await newTenant(pool, '1');
   const gateway = await spawnGateway(databaseUrl, provider);
-  const readers = await Promise.all(
+  const streams = await Promise.all(
     Array.from({ length: 20 }, async () => {
       const response = await send(`${gateway.url}/v1/messages`, tenant, { ...request, stream: true });
       const reader = response.body?.getReader();
@@ -49,25 +42,26 @@ test('killed in the middle of 20 streams: every hold survives, and is charged af
   );
   await gateway.kill('SIGKILL');
 
+  await assert.rejects(async () => {
+    while (!(await streams[0]?.read())?.done);
+  });
   const orphaned = await audit(pool, tenant.id);
   assert.deepEqual([orphaned.open, orphaned.spent], [20, 0n]);
-  await assert.rejects(async () => {
-    while (!(await readers[0]?.read())?.done);
-  });
 
+  await expireHolds();
   const restarted = await spawnGateway(databaseUrl, provider);
-  const balance = await untilNothingIsHeld(tenant);
-  assert.equal(balance.spent, orphaned.held);
-  assert.ok(billed() > 0n && billed() <= balance.spent, `billed ${billed()}, charged ${balance.spent}`);
-  await restarted.kill('SIGTERM');
+  assert.deepEqual(await audit(pool, tenant.id), { spent: orphaned.held, held: 0n, open: 0 });
+  assert.ok(billed() > 0n && billed() <= orphaned.held, `billed ${billed()}, charged ${orphaned.held}`);
+  await restarted.kill('SIGKILL');
 });
 
 test('killed again and again under load: the charges cover the invoice, and the limit holds', async () => {
   provider.script = { output: 30, pace: 1 };
   const tenant = await newTenant(pool, '0.25');
   let refused = 0;
-  for (const lifetime of [60, 140, 230, 310, 420]) {
+  for (const requests of [1, 15, 40, 40, 40]) {
     const gateway = await spawnGateway(databaseUrl, provider);
+    const [receivedBefore, refusedBefore] = [provider.received.length, refused];
     let running = true;
     const client = async (stream: boolean) => {
       while (running) {
@@ -79,33 +73,43 @@ test('killed again and again under load: the charges cover the invoice, and the 
       }
     };
     const clients = Array.from({ length: 20 }, (_, i) => client(i % 2 === 0));
-    await sleep(lifetime);
+    await until(() => provider.received.length >= receivedBefore + requests || refused > refusedBefore);
     await gateway.kill('SIGKILL');
     running = false;
     await Promise.all(clients);
     await audit(pool, tenant.id);
   }
+  await expireHolds();
   const last = await spawnGateway(databaseUrl, provider);
-  const { spent } = await untilNothingIsHeld(tenant);
-  await last.kill('SIGTERM');
+  await last.kill('SIGKILL');
 
-  const { rows } = await pool.query(
-    'SELECT basis, count(*)::int AS calls FROM holds WHERE tenant_id = $1 GROUP BY basis',
-    [tenant.id],
+  const { spent, held } = await audit(pool, tenant.id);
+  assert.equal(held, 0n);
+  assert.ok(billed() <= spent && spent <= 250_000n, `billed ${billed()}, charged ${spent}`);
+  const { rows } = await pool.query('SELECT DISTINCT basis FROM holds WHERE tenant_id = $1 ORDER BY basis', [
+    tenant.id,
+  ]);
+  assert.deepEqual(
+    rows.map((row) => row.basis),
+    ['expired', 'measured'],
   );
-  const calls = Object.fromEntries(rows.map((row) => [row.basis, row.calls]));
-  assert.ok(calls.measured > 0 && calls.expired > 0, `both kinds must occur: ${JSON.stringify(calls)}`);
   assert.ok(refused > 0, 'the load must reach the limit');
-  assert.ok(billed() <= spent, `billed ${billed()}, charged ${spent}`);
-  assert.ok(spent <= 250_000n);
 });
 
-test('told to stop: streams in flight end normally and are settled', async () => {
-  provider.script = { prompt: 100, output: 50, pace: 10 };
+test('told to stop: a stream in flight ends normally and is settled', async () => {
+  const gate = Promise.withResolvers<void>();
+  provider.script = { prompt: 100, output: 50, gate: gate.promise, gateAt: 10 };
   const tenant = await newTenant(pool, '1');
-  const gateway = await spawnGateway(databaseUrl, provider, 60);
+  const gateway = await spawnGateway(databaseUrl, provider);
   const response = await send(`${gateway.url}/v1/messages`, tenant, { ...request, stream: true });
   const stopped = gateway.kill('SIGTERM');
+  await until(() =>
+    fetch(`${gateway.url}/healthz`).then(
+      () => false,
+      () => true,
+    ),
+  );
+  gate.resolve();
   assert.match(await response.text(), /message_stop/);
   assert.equal((await stopped).code, 0);
   assert.deepEqual(await audit(pool, tenant.id), { spent: billed(), held: 0n, open: 0 });

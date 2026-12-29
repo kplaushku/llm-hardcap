@@ -6,8 +6,9 @@ import { cost } from '../src/pricing.ts';
 import { audit } from './support/audit.ts';
 import type { FakeProvider } from './support/fake-provider.ts';
 import { direct, newTenant, PROVIDER_KEY, send, startGateway, type TestTenant } from './support/gateway.ts';
+import { until } from './support/until.ts';
 
-const { url, pool, config, log, anthropic, openai } = await startGateway({ requestTimeoutMs: 1000 });
+const { url, pool, config, log, anthropic, openai } = await startGateway();
 const PROMPT = 'the prompt nobody but the provider may see';
 const CLAUDE = '/v1/messages';
 const GPT = '/v1/chat/completions';
@@ -51,12 +52,8 @@ async function calls(tenant: TestTenant): Promise<{ model: string; held: bigint;
 }
 
 async function settled(tenant: TestTenant) {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    const { open, spent } = await audit(pool, tenant.id);
-    if (open === 0) return { spent, calls: await calls(tenant) };
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error('a hold stayed open for two seconds');
+  await until(async () => (await audit(pool, tenant.id)).open === 0);
+  return calls(tenant);
 }
 
 const passThrough: [string, FakeProvider, string, JsonObject][] = [
@@ -67,7 +64,7 @@ const passThrough: [string, FakeProvider, string, JsonObject][] = [
 ];
 for (const [name, provider, path, body] of passThrough) {
   test(`${name} arrives byte for byte, and is charged by its usage`, async () => {
-    provider.script = { prompt: 30, output: 12, sliceBytes: 7 };
+    provider.script = { prompt: 30, output: 12, sliceBytes: 31 };
     const tenant = await newTenant(pool, '1');
     const expected = await direct(provider, path, body);
     const response = await send(url + path, tenant, body);
@@ -120,6 +117,16 @@ test('each side sees only the headers meant for it', async () => {
   assert.equal(response.headers.get('request-id'), null);
 });
 
+test('a hold outlives the longest call it can belong to', async () => {
+  const tenant = await newTenant(pool, '1');
+  await send(url + CLAUDE, tenant, claude());
+  const { rows } = await pool.query(
+    'SELECT extract(epoch FROM expires_at - opened_at)::int AS seconds FROM holds WHERE tenant_id = $1',
+    [tenant.id],
+  );
+  assert.equal(rows[0].seconds * 1000, 2 * config.requestTimeoutMs);
+});
+
 test('usage that is missing is charged as the worst case', async () => {
   for (const [provider, path, body] of [
     [anthropic, CLAUDE, claude()],
@@ -148,32 +155,33 @@ test('a call that costs more than was held is charged what it cost, and counted'
 });
 
 test('a client that leaves a stream aborts the call and pays for all the output it allowed', async () => {
-  anthropic.script = { prompt: 30, output: 40, pace: 20 };
+  anthropic.script = { prompt: 30, output: 40, gate: new Promise(() => {}), gateAt: 5 };
   const tenant = await newTenant(pool, '1');
   const client = new AbortController();
   const response = await send(url + CLAUDE, tenant, claude({ stream: true }), { signal: client.signal });
   await response.body?.getReader().read();
   client.abort();
-  const { calls: made } = await settled(tenant);
-  assert.equal(await anthropic.received[0]?.finished, false);
   assert.deepEqual(
-    made.map((call) => [call.charged, call.basis]),
+    (await settled(tenant)).map((call) => [call.charged, call.basis]),
     [[price('claude-opus-5-6', 30, 50), 'worst_case']],
   );
+  assert.equal(await anthropic.received[0]?.finished, false);
 });
 
 test('clients that leave before the answer are charged the whole hold, and do not count against the provider', async () => {
-  anthropic.script = { delay: 300 };
+  anthropic.script = { gate: new Promise(() => {}) };
   const tenant = await newTenant(pool, '1');
-  const leave = () => assert.rejects(send(url + CLAUDE, tenant, claude(), { signal: AbortSignal.timeout(100) }));
-  await Promise.all([leave(), leave(), leave(), leave(), leave()]);
+  const client = new AbortController();
+  const asked = Array.from({ length: 5 }, () => send(url + CLAUDE, tenant, claude(), { signal: client.signal }));
+  await until(() => anthropic.received.length === 5);
+  client.abort();
+  await Promise.all(asked.map((response) => assert.rejects(response)));
   await settled(tenant);
   anthropic.script = {};
   assert.equal((await send(url + CLAUDE, tenant, claude())).status, 200);
-  const { calls: made } = await settled(tenant);
   assert.deepEqual(
-    made.map((call) => [call.model, call.basis, call.basis === 'measured' || call.charged === call.held]),
-    [...Array(5).fill(['claude-opus-5-6', 'worst_case', true]), ['claude-opus-5-6', 'measured', true]],
+    (await settled(tenant)).map((call) => [call.model, call.basis, call.charged === call.held]),
+    [...Array(5).fill(['claude-opus-5-6', 'worst_case', true]), ['claude-opus-5-6', 'measured', false]],
   );
 });
 
@@ -182,9 +190,8 @@ test('a stream that breaks at the provider breaks for the client, and is not tri
   const tenant = await newTenant(pool, '1');
   const response = await send(url + CLAUDE, tenant, claude({ stream: true }));
   await assert.rejects(response.text());
-  const { calls: made } = await settled(tenant);
   assert.deepEqual(
-    made.map((call) => [call.charged, call.basis]),
+    (await settled(tenant)).map((call) => [call.charged, call.basis]),
     [[price('claude-opus-5-6', 30, 50), 'worst_case']],
   );
   assert.equal(anthropic.received.length, 1);
@@ -207,13 +214,16 @@ test('a provider that refuses is not charged for, and the fallback answers', asy
 
 for (const [name, script] of [
   ['breaks before it answers', { breakAfter: 0 }],
-  ['takes longer than the time limit', { delay: 1500 }],
+  ['takes longer than the time limit', { gate: new Promise(() => {}) }],
   ['is cut off by a proxy in front of the provider', { status: 504 }],
 ] as const) {
   test(`a call that ${name} may have been billed, so it is charged as well as the fallback`, async () => {
     anthropic.queue = [script];
     const tenant = await newTenant(pool, '1');
+    const { requestTimeoutMs } = config;
+    if ('gate' in script) config.requestTimeoutMs = 500;
     assert.equal((await send(url + CLAUDE, tenant, claude())).status, 200);
+    config.requestTimeoutMs = requestTimeoutMs;
     const [first, second] = await calls(tenant);
     assert.deepEqual([first?.basis, second?.basis], ['worst_case', 'measured']);
     assert.equal(first?.charged, first?.held);
@@ -265,8 +275,14 @@ test('a provider that keeps failing is left alone, then probed once', async () =
   assert.equal(openai.received.length, 7);
 
   mock.timers.tick(30_000);
-  openai.script = { delay: 100 };
-  assert.deepEqual((await Promise.all([ask(), ask(), ask()])).sort(), [200, 503, 503]);
+  const gate = Promise.withResolvers<void>();
+  openai.script = { gate: gate.promise };
+  const statuses: number[] = [];
+  const asked = Array.from({ length: 3 }, async () => statuses.push(await ask()));
+  await until(() => statuses.length === 2);
+  gate.resolve();
+  await Promise.all(asked);
+  assert.deepEqual(statuses, [503, 503, 200]);
   assert.equal(await ask(), 200);
   mock.timers.reset();
 });
@@ -292,13 +308,17 @@ test('a request that can never fit gets a 402, one that has to wait gets a 429',
   assert.equal(error.type, 'billing_error');
   assert.match(error.message, /could cost 0\.02\d+ dollars and 0\.020000 of the budget is left: lower max_tokens/);
 
-  anthropic.script = { delay: 200 };
+  const gate = Promise.withResolvers<void>();
+  anthropic.script = { gate: gate.promise };
   const tenant = await newTenant(pool, '0.04');
-  const [first, second] = await Promise.all([send(url + CLAUDE, tenant, body), send(url + CLAUDE, tenant, body)]);
-  assert.deepEqual([first.status, second.status].sort(), [200, 429]);
-  assert.equal([first, second].find(({ status }) => status === 429)?.headers.get('retry-after'), '1');
+  const first = send(url + CLAUDE, tenant, body);
+  await until(() => anthropic.received.length === 1);
+  const second = await send(url + CLAUDE, tenant, body);
+  assert.deepEqual([second.status, second.headers.get('retry-after')], [429, '1']);
+  assert.match(await second.text(), /requests in flight hold 0\.02\d+ of the budget: retry/);
+  gate.resolve();
+  assert.equal((await first).status, 200);
   assert.equal((await send(url + CLAUDE, tenant, body)).status, 200);
-  await audit(pool, tenant.id);
 });
 
 test('of 100 requests at once, no more reach the provider than the budget can pay for', async () => {
@@ -311,7 +331,8 @@ test('of 100 requests at once, no more reach the provider than the budget can pa
       return response.status;
     }),
   );
-  const { spent } = await settled(tenant);
+  await settled(tenant);
+  const { spent } = await audit(pool, tenant.id);
   const billed = anthropic.received.reduce((sum, { billed: { prompt, output } }) => {
     return sum + price('claude-opus-5-6', prompt, output);
   }, 0n);
