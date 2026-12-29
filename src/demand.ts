@@ -63,8 +63,9 @@ export function addContent(demand: Demand, content: unknown, where: string, kind
     const at = `${where}[${index}]`;
     if (!isObject(part)) throw new Refusal(400, `${at} must be an object`);
     const kind = kinds.get(part.type);
-    if (!kind)
+    if (kind === undefined) {
       throw new Refusal(400, `${at} has type ${part.type}, which is not supported: its cost has no known bound`);
+    }
     if (kind === 'opaque') demand.opaque = true;
     if (typeof kind === 'function') {
       demand.images += 1;
