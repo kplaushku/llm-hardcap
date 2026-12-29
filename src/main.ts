@@ -21,7 +21,8 @@ try {
       log({ message: `cannot look for expired holds: ${(error as Error).message}` });
     }
   };
-  const sweeper = setInterval(sweep, Math.min(5000, config.requestTimeoutMs));
+  await sweep();
+  const sweeper = setInterval(sweep, 5000);
 
   const server = createGateway({ config, pool, ledger, log });
   await once(server.listen(Number(PORT)), 'listening');
@@ -30,6 +31,8 @@ try {
   const stop = () => {
     clearInterval(sweeper);
     server.close(() => pool.end());
+    // keep-alive clients would block the shutdown
+    server.prependListener('request', (_request, response) => response.setHeader('connection', 'close'));
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
