@@ -43,7 +43,7 @@ export const openai: Format = {
     allowTools(body.tools, ['function', 'custom']);
     // servers differ in which of the two they obey
     const limits = ['max_completion_tokens', 'max_tokens']
-      .map((name) => wholeNumber(body[name], name, 1))
+      .map((name) => wholeNumber(body[name], name, 1, 10_000_000))
       .filter((limit) => limit !== undefined);
     const demand = {
       textBytes: textBytes(payload),
@@ -52,7 +52,7 @@ export const openai: Format = {
       // newer models cache prompts by default
       cacheWrites: payload.includes('"ttl":"12h"') ? ('long' as const) : ('short' as const),
       maxTokens: limits.length > 0 ? Math.max(...limits) : undefined,
-      choices: wholeNumber(body.n, 'n', 1) ?? 1,
+      choices: wholeNumber(body.n, 'n', 1, 128) ?? 1,
     };
     addMessages(demand, body.messages, MESSAGE, PARTS);
     return demand;

@@ -104,10 +104,10 @@ export function allowOnly(known: ReadonlySet<string>, object: JsonObject, where 
   }
 }
 
-export function wholeNumber(value: unknown, field: string, minimum: number): number | undefined {
+export function wholeNumber(value: unknown, field: string, least: number, most: number): number | undefined {
   if (value === undefined || value === null) return undefined;
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum) return value;
-  throw new Refusal(400, `${field} must be a whole number of at least ${minimum}`);
+  if (typeof value === 'number' && Number.isInteger(value) && value >= least && value <= most) return value;
+  throw new Refusal(400, `${field} must be a whole number from ${least} to ${most}`);
 }
 
 export function isObject(value: unknown): value is JsonObject {

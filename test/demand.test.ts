@@ -166,7 +166,8 @@ test('the output bound follows the limit in the request, or the model when there
 const refusals: [string, () => Demand, RegExp][] = [
   ['a request without max_tokens', () => claude({ max_tokens: undefined }), /max_tokens is required/],
   ['a max_tokens that is not a whole number', () => claude({ max_tokens: 1.5 }), /max_tokens must be a whole number/],
-  ['a negative max_tokens', () => gpt({ max_tokens: -1 }), /max_tokens must be a whole number of at least 1/],
+  ['a negative max_tokens', () => gpt({ max_tokens: -1 }), /max_tokens must be a whole number from 1 to 10000000/],
+  ['more choices than the API allows', () => gpt({ n: 129 }), /n must be a whole number from 1 to 128/],
   ['fast mode', () => claude({ speed: 'fast' }), /^leave speed out:/],
   ['US-only inference', () => claude({ inference_geo: 'us' }), /^leave inference_geo out:/],
   ['a service tier with its own price', () => gpt({ service_tier: 'priority' }), /^leave service_tier out:/],

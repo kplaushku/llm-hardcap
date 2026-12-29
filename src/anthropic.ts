@@ -52,7 +52,7 @@ export const anthropic: Format = {
   measure(body, payload) {
     allowOnly(BODY, body);
     allowTools(body.tools, [undefined, null, 'custom']);
-    const maxTokens = wholeNumber(body.max_tokens, 'max_tokens', 0);
+    const maxTokens = wholeNumber(body.max_tokens, 'max_tokens', 0, 10_000_000);
     if (maxTokens === undefined) throw new Refusal(400, 'max_tokens is required: it bounds the cost of the answer');
     // quotes inside strings are escaped, so this only matches keys
     const caches = payload.includes('"cache_control":');
