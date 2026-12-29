@@ -22,10 +22,7 @@ async function run([command, name, dollars, ...rest]: string[]): Promise<string>
       return `${name} may now spend ${formatUsd(limit)} dollars in total`;
     }
     if (command === 'list' && !name) {
-      const rows = (await listTenants(pool)).map((t) => [
-        t.name,
-        ...[t.limit, t.spent, t.held].map(formatUsd),
-      ]);
+      const rows = (await listTenants(pool)).map((t) => [t.name, ...[t.limit, t.spent, t.held].map(formatUsd)]);
       const line = ([tenant = '', ...amounts]: string[]) =>
         tenant.padEnd(24) + amounts.map((a) => a.padStart(16)).join('');
       return [['tenant', 'limit', 'spent', 'held'], ...rows].map(line).join('\n');

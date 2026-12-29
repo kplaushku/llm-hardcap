@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import type { Pool } from 'pg';
 
-export async function audit(
-  pool: Pool,
-  tenantId: string,
-): Promise<{ spent: bigint; held: bigint; open: number }> {
+export async function audit(pool: Pool, tenantId: string): Promise<{ spent: bigint; held: bigint; open: number }> {
   const { rows } = await pool.query(
     `SELECT t.limit_micros, t.spent_micros, t.held_micros,
             count(h.id) FILTER (WHERE h.charged_micros IS NULL) AS open,

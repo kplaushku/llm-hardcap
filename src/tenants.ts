@@ -15,9 +15,7 @@ const sha256 = (key: string) => createHash('sha256').update(key).digest();
 /** The key is returned once and stored as a hash. */
 export async function createTenant(pool: Pool, name: string, limit: Micros): Promise<string> {
   if (!/^[\w.-]{1,64}$/.test(name)) {
-    throw new Error(
-      `"${name}" cannot name a tenant: use up to 64 letters, digits, dots, dashes and underscores`,
-    );
+    throw new Error(`"${name}" cannot name a tenant: use up to 64 letters, digits, dots, dashes and underscores`);
   }
   const key = newKey();
   const { rowCount } = await pool.query(
@@ -44,9 +42,7 @@ async function update(pool: Pool, name: string, sql: string, value: Buffer | Mic
 }
 
 export async function findTenant(pool: Pool, key: string): Promise<Tenant | undefined> {
-  const { rows } = await pool.query<Tenant>('SELECT id, name FROM tenants WHERE key_sha256 = $1', [
-    sha256(key),
-  ]);
+  const { rows } = await pool.query<Tenant>('SELECT id, name FROM tenants WHERE key_sha256 = $1', [sha256(key)]);
   return rows[0];
 }
 

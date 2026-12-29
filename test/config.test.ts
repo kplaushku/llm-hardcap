@@ -39,7 +39,7 @@ test('a fraction of a micro-dollar is charged as a whole one', () => {
 
 test('base_url_env replaces the address, and a missing key is reported by name', () => {
   const env = { ...KEYS, OPENAI_BASE_URL: 'http://vllm:8000/' };
-  assert.equal(loadConfig('hardcap.json', env).providers.get('openai')?.baseUrl, 'http://vllm:8000');
+  assert.equal(loadConfig('hardcap.json', env).providers.get('openai')?.base_url, 'http://vllm:8000');
   assert.throws(
     () => loadConfig('hardcap.json', { OPENAI_API_KEY: 'o' }),
     /provider "anthropic" needs ANTHROPIC_API_KEY/,
@@ -68,16 +68,8 @@ const mistakes: [string, object, RegExp][] = [
     { m: model({ prices: [{ ...PRICES, input: 1.5 }] }) },
     /models\.m\.prices\.0\.input: .*string/,
   ],
-  [
-    'a price that is not exact',
-    { m: model({ prices: [{ ...PRICES, input: '1.0000001' }] }) },
-    /at most six decimals/,
-  ],
-  [
-    'a missing price',
-    { m: model({ prices: [{ ...PRICES, cache_write_long: undefined }] }) },
-    /cache_write_long/,
-  ],
+  ['a price that is not exact', { m: model({ prices: [{ ...PRICES, input: '1.0000001' }] }) }, /at most six decimals/],
+  ['a missing price', { m: model({ prices: [{ ...PRICES, cache_write_long: undefined }] }) }, /cache_write_long/],
   ['a misspelled field', { m: model({ contxt_window: 5 }) }, /contxt_window/],
   ['no prices', { m: model({ prices: [] }) }, /models\.m\.prices/],
   [
@@ -92,7 +84,7 @@ const mistakes: [string, object, RegExp][] = [
   [
     'a first tier with a threshold',
     { m: model({ prices: [{ ...PRICES, above_input_tokens: 9 }] }) },
-    /first tier/,
+    /every tier but the first/,
   ],
   ['an unknown provider', { m: model({ provider: 'x' }) }, /model "m": no provider "x"/],
   ['an unknown fallback', { m: model({ fallback: ['x'] }) }, /model "m": no model "x" to fall back to/],

@@ -47,12 +47,7 @@ export function textBytes(text: string): number {
   return Math.max(bytes, Buffer.byteLength(text.normalize('NFC')), Buffer.byteLength(text.normalize('NFKC')));
 }
 
-export function addMessages(
-  demand: Demand,
-  messages: unknown,
-  fields: ReadonlySet<string>,
-  kinds: PartKinds,
-) {
+export function addMessages(demand: Demand, messages: unknown, fields: ReadonlySet<string>, kinds: PartKinds) {
   if (!Array.isArray(messages)) throw new Refusal(400, 'messages must be an array');
   for (const [index, message] of messages.entries()) {
     if (!isObject(message)) throw new Refusal(400, `messages[${index}] must be an object`);
@@ -69,10 +64,7 @@ export function addContent(demand: Demand, content: unknown, where: string, kind
     if (!isObject(part)) throw new Refusal(400, `${at} must be an object`);
     const kind = kinds.get(part.type);
     if (!kind)
-      throw new Refusal(
-        400,
-        `${at} has type ${part.type}, which is not supported: its cost has no known bound`,
-      );
+      throw new Refusal(400, `${at} has type ${part.type}, which is not supported: its cost has no known bound`);
     if (kind === 'opaque') demand.opaque = true;
     if (typeof kind === 'function') {
       demand.images += 1;
@@ -106,10 +98,7 @@ export function allowTools(tools: unknown, types: readonly unknown[]): void {
 export function allowOnly(known: ReadonlySet<string>, object: JsonObject, where = ''): void {
   for (const field of Object.keys(object)) {
     if (!known.has(field)) {
-      throw new Refusal(
-        400,
-        `${where}${field} is not supported: this gateway does not know what it can cost`,
-      );
+      throw new Refusal(400, `${where}${field} is not supported: this gateway does not know what it can cost`);
     }
   }
 }

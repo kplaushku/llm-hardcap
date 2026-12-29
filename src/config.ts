@@ -47,11 +47,12 @@ const modelEntry = z.strictObject({
     .array(tier)
     .nonempty()
     .refine(
-      (tiers) =>
-        tiers.every(
-          (t, i) => (i === 0 ? 0 : (tiers[i - 1]?.above_input_tokens ?? 0) + 1) <= t.above_input_tokens,
-        ) && tiers[0]?.above_input_tokens === 0,
-      'the first tier has no above_input_tokens, and it must rise from one tier to the next',
+      (tiers) => tiers.every((t, i) => (i === 0) === (t.above_input_tokens === 0)),
+      'above_input_tokens belongs in every tier but the first',
+    )
+    .refine(
+      (tiers) => tiers.every((t, i) => t.above_input_tokens > (tiers[i - 1]?.above_input_tokens ?? -1)),
+      'above_input_tokens must rise from one tier to the next',
     ),
 });
 
@@ -61,18 +62,8 @@ const file = z.strictObject({
   models: z.record(z.string(), modelEntry),
 });
 
-export interface Provider {
-  name: string;
-  format: 'anthropic' | 'openai';
-  baseUrl: string;
-  apiKey: string | undefined;
-}
-
-export type Model = Omit<z.infer<typeof modelEntry>, 'provider' | 'fallback'> & {
-  name: string;
-  provider: Provider;
-  fallback: Model[];
-};
+export type Provider = z.infer<typeof providerEntry> & { name: string; apiKey: string | undefined };
+export type Model = Omit<z.infer<typeof modelEntry>, 'provider'> & { name: string; provider: Provider };
 
 export interface Config {
   requestTimeoutMs: number;
@@ -90,37 +81,30 @@ export function loadConfig(path: string, env: NodeJS.ProcessEnv): Config {
   } catch (error) {
     return fail(`cannot be read as JSON: ${(error as Error).message}`);
   }
-  const parsed = file.safeParse(json);
-  if (!parsed.success) {
-    return fail(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('\n  '));
-  }
+  const { success, data, error } = file.safeParse(json);
+  if (!success) return fail(error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('\n  '));
 
   const providers = new Map<string, Provider>();
-  for (const [name, entry] of Object.entries(parsed.data.providers)) {
+  for (const [name, entry] of Object.entries(data.providers)) {
     const apiKey = entry.api_key_env && env[entry.api_key_env];
     if (entry.api_key_env && !apiKey) {
       fail(`provider "${name}" needs ${entry.api_key_env}: set it, or remove the provider and its models`);
     }
-    const baseUrl = (entry.base_url_env && env[entry.base_url_env]) || entry.base_url;
-    providers.set(name, { name, format: entry.format, baseUrl: baseUrl.replace(/\/+$/, ''), apiKey });
+    const url = (entry.base_url_env && env[entry.base_url_env]) || entry.base_url;
+    providers.set(name, { ...entry, name, base_url: url.replace(/\/+$/, ''), apiKey });
   }
-
   const models = new Map<string, Model>();
-  for (const [name, entry] of Object.entries(parsed.data.models)) {
-    const provider =
-      providers.get(entry.provider) ?? fail(`model "${name}": no provider "${entry.provider}"`);
-    models.set(name, { ...entry, name, provider, fallback: [] });
+  for (const [name, entry] of Object.entries(data.models)) {
+    const provider = providers.get(entry.provider) ?? fail(`model "${name}": no provider "${entry.provider}"`);
+    models.set(name, { ...entry, name, provider });
   }
-  for (const [name, model] of models) {
-    model.fallback = (parsed.data.models[name]?.fallback ?? []).map((other) => {
+  for (const { name, provider, fallback } of models.values()) {
+    for (const other of fallback) {
       const target = models.get(other) ?? fail(`model "${name}": no model "${other}" to fall back to`);
-      if (target.provider.format !== model.provider.format) {
-        fail(
-          `model "${name}" cannot fall back to "${other}": requests are never translated to another format`,
-        );
+      if (target.provider.format !== provider.format) {
+        fail(`model "${name}" cannot fall back to "${other}": requests are never translated to another format`);
       }
-      return target;
-    });
+    }
   }
-  return { requestTimeoutMs: parsed.data.request_timeout_seconds * 1000, providers, models };
+  return { requestTimeoutMs: data.request_timeout_seconds * 1000, providers, models };
 }

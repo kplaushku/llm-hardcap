@@ -4,7 +4,7 @@ import type { Usage } from './pricing.ts';
 
 export interface Format {
   path: string;
-  headers(apiKey: string | undefined, incoming: IncomingHttpHeaders): Record<string, string>;
+  headers(apiKey: string | undefined, incoming: IncomingHttpHeaders): Record<string, string | undefined>;
   outgoing(body: JsonObject): JsonObject;
   measure(body: JsonObject, payload: string): Demand;
   usage(reported: unknown, demand: Demand): Usage | undefined;
