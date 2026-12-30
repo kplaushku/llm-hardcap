@@ -167,7 +167,8 @@ async function relay(stream: IncomingMessage, response: ServerResponse, reader: 
       const visible = cutter.push(chunk).filter((event) => reader.read(eventData(event)));
       if (visible.length > 0 && !response.write(visible.join(''), 'latin1')) await once(response, 'drain', { signal });
     }
-    if (cutter.rest) response.write(cutter.rest, 'latin1');
+    const visible = cutter.finish().filter((event) => reader.read(eventData(event)));
+    if (visible.length > 0) response.write(visible.join(''), 'latin1');
     return true;
   } catch {
     return false;
