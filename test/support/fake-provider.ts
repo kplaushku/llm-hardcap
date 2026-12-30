@@ -16,6 +16,8 @@ export interface Script {
   gateAt?: number;
   breakAfter?: number;
   sliceBytes?: number;
+  omitDone?: boolean;
+  omitTrailingBlankLine?: boolean;
 }
 
 export interface Received {
@@ -64,6 +66,7 @@ function openaiAnswer(
   usage: object | null,
   stream: boolean,
   include: boolean,
+  omitDone: boolean,
 ): string[] {
   const base = { id: 'chatcmpl-fake', created: 1767000000, model };
   if (!stream) {
@@ -78,7 +81,7 @@ function openaiAnswer(
     ...words.map((content) => chunk(delta({ content }))),
     chunk(delta({}, 'stop')),
     ...(include && usage ? [chunk([], usage)] : []),
-    'data: [DONE]\n\n',
+    ...(omitDone ? [] : ['data: [DONE]\n\n']),
   ];
 }
 
@@ -110,12 +113,15 @@ export async function startFakeProvider(port = 0, script: Script = {}, host = '1
           : { prompt_tokens: billed.prompt, completion_tokens: billed.output };
     const answer = anthropic
       ? anthropicAnswer(model, words, usage, stream)
-      : openaiAnswer(model, words, usage, stream, stream_options?.include_usage === true);
+      : openaiAnswer(model, words, usage, stream, stream_options?.include_usage === true, now.omitDone === true);
     response.writeHead(200, { 'content-type': stream ? 'text/event-stream; charset=utf-8' : 'application/json' });
     await write(response, answer, now);
   });
 
   async function write(response: ServerResponse, parts: string[], now: Script): Promise<void> {
+    if (now.omitTrailingBlankLine && parts.length > 0) {
+      parts = [...parts.slice(0, -1), (parts[parts.length - 1] as string).replace(/\n\n$/, '\n')];
+    }
     for (const [index, part] of parts.entries()) {
       if (index === now.breakAfter) {
         await sleep(20);
