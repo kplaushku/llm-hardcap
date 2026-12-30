@@ -90,6 +90,40 @@ test('a client that did not ask for usage in a stream gets no chunk without choi
   assert.equal((await calls(tenant))[0]?.basis, 'measured');
 });
 
+test('a stream that closes after message_stop with no blank line still settles as measured', async () => {
+  anthropic.script = { prompt: 30, output: 12, omitTrailingBlankLine: true };
+  const tenant = await newTenant(pool, '1');
+  const answer = await (await send(url + CLAUDE, tenant, claude({ stream: true }))).text();
+  assert.ok(answer.endsWith('event: message_stop\ndata: {"type":"message_stop"}\n'));
+  assert.deepEqual(
+    (await calls(tenant)).map((call) => [call.charged, call.basis]),
+    [[price('claude-opus-5-6', 30, 12), 'measured']],
+  );
+});
+
+test('a stream that closes after [DONE] with no blank line still settles as measured', async () => {
+  openai.script = { prompt: 30, output: 12, omitTrailingBlankLine: true };
+  const tenant = await newTenant(pool, '1');
+  const answer = await (await send(url + GPT, tenant, gpt({ stream: true }))).text();
+  assert.ok(answer.endsWith('data: [DONE]\n'));
+  assert.deepEqual(
+    (await calls(tenant)).map((call) => [call.charged, call.basis]),
+    [[price('gpt-6.2-sol', 30, 12), 'measured']],
+  );
+});
+
+test('a usage-only chunk that closes the stream with no blank line stays hidden, and its prompt count is charged', async () => {
+  openai.script = { prompt: 30, output: 12, omitDone: true, omitTrailingBlankLine: true };
+  const tenant = await newTenant(pool, '1');
+  const answer = await (await send(url + GPT, tenant, gpt({ stream: true }))).text();
+  for (const chunk of answer.trim().split('\n\n')) assert.equal(JSON.parse(chunk.slice(6)).choices.length, 1);
+  // no [DONE], so the output is still charged at the most it could have been
+  assert.deepEqual(
+    (await calls(tenant)).map((call) => [call.charged, call.basis]),
+    [[price('gpt-6.2-sol', 30, 50), 'worst_case']],
+  );
+});
+
 test('the provider receives numbers as they were written, and every field once', async () => {
   const tenant = await newTenant(pool, '1');
   const body = `{"model":"claude-opus-5-6","max_tokens":999999,"max_tokens":9,"temperature":1.0,"messages":[

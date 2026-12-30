@@ -19,3 +19,25 @@ test('events are the same however the bytes are cut into chunks', () => {
     );
   }
 });
+
+test('a blank line may mix line endings', () => {
+  for (const separator of ['\n\r\n', '\r\n\n', '\r\r\n', '\n\r', '\r\n\r']) {
+    const cutter = new EventCutter();
+    const events = [...cutter.push(Buffer.from(`data: 1${separator}`)), ...cutter.finish()];
+    assert.deepEqual(events.map(eventData), ['1'], JSON.stringify(separator));
+    assert.equal(events.join(''), `data: 1${separator}`);
+  }
+});
+
+test('mixed line endings survive any chunking, and a split CRLF is one ending', () => {
+  const bytes = Buffer.from('data: 1\n\r\ndata: 2\r\r\ndata: 3\r\n\r\ndata: unfinished');
+  fc.assert(
+    fc.property(fc.array(fc.nat(bytes.length)), (cuts) => {
+      const cutter = new EventCutter();
+      const edges = [0, ...cuts.sort((a, b) => a - b), bytes.length];
+      const complete = edges.slice(1).flatMap((end, i) => cutter.push(bytes.subarray(edges[i], end)));
+      assert.deepEqual(complete.map(eventData), ['1', '2', '3']);
+      assert.deepEqual(Buffer.from(complete.join('') + cutter.rest, 'latin1'), bytes);
+    }),
+  );
+});
